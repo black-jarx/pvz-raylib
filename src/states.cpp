@@ -1,4 +1,5 @@
 #include "states.hpp"
+#include "mods.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -279,6 +280,7 @@ void Level::addPlant() {
     else if (plantName_ == c::HYPNOSHROOM)      newPlant = std::make_shared<plant_comp::HypnoShroom>(x, y);
     else if (plantName_ == c::WALLNUTBOWLING)   newPlant = std::make_shared<plant_comp::WallNutBowling>(x, y, mapY, this);
     else if (plantName_ == c::REDWALLNUTBOWLING) newPlant = std::make_shared<plant_comp::RedWallNutBowling>(x, y);
+    else if (plantName_ == c::LASERMINE)         newPlant = std::make_shared<plant_comp::LaserMine>(x, y, &zombieGroups_[static_cast<size_t>(mapY)]);
 
     if (!newPlant) return;
 
@@ -302,13 +304,19 @@ void Level::addPlant() {
 
 void Level::setupHintImage() {
     auto pos = canSeedPlant();
-    if (pos.has_value() && mouseImage_.valid()) {
+    bool isLaser = (plantName_ == c::LASERMINE);
+    if (pos.has_value() && (mouseImage_.valid() || isLaser)) {
         if (hasHintImage_ && pos->first == hintRect_.x && pos->second == hintRect_.y) {
             return;
         }
-        hintImage_ = mouseImage_;
-        hintRect_.w = hintImage_.w;
-        hintRect_.h = hintImage_.h;
+        if (isLaser) {
+            hintRect_.w = 60;
+            hintRect_.h = 66;
+        } else {
+            hintImage_ = mouseImage_;
+            hintRect_.w = hintImage_.w;
+            hintRect_.h = hintImage_.h;
+        }
         hintRect_.setCenterX(pos->first);
         hintRect_.setBottom(pos->second);
         hasHintImage_ = true;
@@ -320,6 +328,16 @@ void Level::setupHintImage() {
 
 void Level::setupMouseImage(const std::string& plantName, int selectCardIndex) {
     auto& rm = tool::ResourceManager::instance();
+    if (plantName == c::LASERMINE) {
+        mouseImage_ = tool::Sprite{};
+        mouseRect_.w = 60;
+        mouseRect_.h = 66;
+        rm.setCursorVisible(false);
+        dragPlant_ = true;
+        plantName_ = plantName;
+        selectCardIndex_ = selectCardIndex;
+        return;
+    }
     const auto& pr = rm.plantRects();
     int x = 0, y = 0, w = 0, h = 0;
     auto it = pr.find(plantName);
@@ -360,6 +378,19 @@ void Level::removeMouseImage() {
 }
 
 void Level::play(const tool::MouseInput& mouse) {
+    handleModHotkeys();
+
+    if (mouse.hasPos && mouse.leftClick && checkModButtonClick(mouse.x, mouse.y)) {
+        return;
+    }
+
+    if (mods::state().fastSun && barType_ == c::CHOOSEBAR_STATIC) {
+        menubar_->increaseSunValue(9999);
+        if (auto* mb = dynamic_cast<menubar::MenuBar*>(menubar_.get())) {
+            if (mb->sunValue() > 9999) mb->decreaseSunValue(mb->sunValue() - 9999);
+        }
+    }
+
     if (zombieStartTime_ == 0.0) {
         zombieStartTime_ = currentTime;
     } else if (!zombieList_.empty()) {
@@ -394,6 +425,32 @@ void Level::play(const tool::MouseInput& mouse) {
     auto sunSnap = sunGroup_;
     for (auto& s : sunSnap) s->update(persist);
 
+    if (!dragPlant_ && mouse.hasPos && mouse.rightClick) {
+        auto [mx, my] = map_.getMapIndex(mouse.x, mouse.y);
+        if (map_.isValid(mx, my)) {
+            auto& lanePlants = plantGroups_[static_cast<size_t>(my)];
+            for (auto& p : lanePlants) {
+                if (p->alive && p->rect.contains(mouse.x, mouse.y)) {
+                    p->kill();
+                    map_.setMapGridType(mx, my, c::MAP_EMPTY);
+                    mods::state().notify("Plant removed (Shovel)", currentTime, 1200.0);
+                    break;
+                }
+            }
+        }
+    }
+
+    if (mods::state().autoCollectSun) {
+        for (auto& p : sunGroup_) {
+            auto sun = std::static_pointer_cast<plant_comp::Sun>(p);
+            if (sun->alive && sun->state != c::EntityState::DIE) {
+                sun->state = c::EntityState::DIE;
+                sun->kill();
+                menubar_->increaseSunValue(sun->sunValue);
+            }
+        }
+    }
+
     if (!dragPlant_ && mouse.hasPos && mouse.leftClick) {
         auto result = menubar_->checkCardClick(mouse.x, mouse.y);
         if (result.has_value()) {
@@ -414,7 +471,7 @@ void Level::play(const tool::MouseInput& mouse) {
     }
 
     if (produceSun_) {
-        if ((currentTime - sunTimer_) > c::PRODUCE_SUN_INTERVAL) {
+        if ((currentTime - sunTimer_) > (mods::state().fastSun ? 1200.0 : c::PRODUCE_SUN_INTERVAL)) {
             sunTimer_ = currentTime;
             auto [mx, my] = map_.getRandomMapIndex();
             auto [x, y] = map_.getMapGridPos(mx, my);
@@ -555,7 +612,8 @@ void Level::killPlant(const std::shared_ptr<plant_comp::Plant>& plant) {
 
     if (plant->name == c::CHERRYBOMB || plant->name == c::JALAPENO ||
         (plant->name == c::POTATOMINE && !plant->isInit) ||
-        plant->name == c::REDWALLNUTBOWLING) {
+        plant->name == c::REDWALLNUTBOWLING ||
+        plant->name == c::LASERMINE) {
         boomZombies(plant->rect.centerX(), mapY, plant->explodeYRange, plant->explodeXRange);
     } else if (plant->name == c::ICESHROOM && plant->state != c::EntityState::SLEEP) {
         freezeZombies(*plant);
@@ -740,6 +798,14 @@ void Level::update(double currentTimeMs, const tool::MouseInput& mouse) {
 }
 
 void Level::drawMouseShow() const {
+    if (plantName_ == c::LASERMINE) {
+        if (hintPlant_ && hasHintImage_) {
+            plant_comp::LaserMine::drawPreview(hintRect_.centerX(), hintRect_.centerY(), 128);
+        }
+        Vector2 mp = GetMousePosition();
+        plant_comp::LaserMine::drawPreview(static_cast<int>(mp.x), static_cast<int>(mp.y), 255);
+        return;
+    }
     if (hintPlant_ && hasHintImage_) {
         hintImage_.draw(hintRect_.x, hintRect_.y, 128);
     }
@@ -776,7 +842,171 @@ void Level::draw() const {
         if (dragPlant_) {
             drawMouseShow();
         }
+        drawModUI();
     }
+}
+
+
+// ==================== Mods & Fun Controls ====================
+void Level::triggerNuke() {
+    int count = 0;
+    for (int i = 0; i < mapYLen_; ++i) {
+        for (auto& z : zombieGroups_[static_cast<size_t>(i)]) {
+            if (z->alive && z->state != c::EntityState::DIE) {
+                z->setBoomDie();
+                ++count;
+            }
+        }
+    }
+    mods::state().nukeFlashUntil = currentTime + 450.0;
+    mods::state().notify("LAWN NUKE! (" + std::to_string(count) + " zombies cleared)", currentTime);
+}
+
+void Level::triggerFreezeAll() {
+    tool::Sprite trap = tool::ResourceManager::instance().getFullFrame("IceShroomTrap", 0, c::WHITE_COL, 1.0);
+    int count = 0;
+    for (int i = 0; i < mapYLen_; ++i) {
+        for (auto& z : zombieGroups_[static_cast<size_t>(i)]) {
+            if (z->alive && z->state != c::EntityState::DIE) {
+                z->setFreeze(trap);
+                ++count;
+            }
+        }
+    }
+    mods::state().freezeFlashUntil = currentTime + 350.0;
+    mods::state().notify("FREEZE BLAST! (" + std::to_string(count) + " frozen)", currentTime);
+}
+
+void Level::spawnChaosWave() {
+    const std::string types[] = { c::NORMAL_ZOMBIE, c::CONEHEAD_ZOMBIE, c::BUCKETHEAD_ZOMBIE, c::NEWSPAPER_ZOMBIE, c::FLAG_ZOMBIE };
+    for (int i = 0; i < 5; ++i) {
+        createZombie(types[GetRandomValue(0, 4)], i);
+    }
+    mods::state().notify("CHAOS WAVE spawned!", currentTime);
+}
+
+void Level::handleModHotkeys() {
+    auto& ms = mods::state();
+    if (IsKeyPressed(KEY_M)) {
+        ms.panelOpen = !ms.panelOpen;
+    }
+    if (IsKeyPressed(KEY_ONE)) {
+        ms.fastSun = !ms.fastSun;
+        ms.notify(std::string("Fast/Unlimited Sun: ") + (ms.fastSun ? "ON" : "OFF"), currentTime);
+    }
+    if (IsKeyPressed(KEY_TWO)) {
+        ms.noCooldown = !ms.noCooldown;
+        ms.notify(std::string("No Cooldown: ") + (ms.noCooldown ? "ON" : "OFF"), currentTime);
+    }
+    if (IsKeyPressed(KEY_THREE)) {
+        ms.rapidFire = !ms.rapidFire;
+        ms.notify(std::string("Rapid Fire 3x: ") + (ms.rapidFire ? "ON" : "OFF"), currentTime);
+    }
+    if (IsKeyPressed(KEY_FOUR)) {
+        ms.turboSpeed = !ms.turboSpeed;
+        ms.notify(std::string("Turbo Speed 2x: ") + (ms.turboSpeed ? "ON" : "OFF"), currentTime);
+    }
+    if (IsKeyPressed(KEY_FIVE)) {
+        ms.superPeas = !ms.superPeas;
+        ms.notify(std::string("Super Damage 5x: ") + (ms.superPeas ? "ON" : "OFF"), currentTime);
+    }
+    if (IsKeyPressed(KEY_SIX)) {
+        ms.autoCollectSun = !ms.autoCollectSun;
+        ms.notify(std::string("Auto-Collect Sun: ") + (ms.autoCollectSun ? "ON" : "OFF"), currentTime);
+    }
+    if (IsKeyPressed(KEY_SEVEN)) {
+        triggerNuke();
+    }
+    if (IsKeyPressed(KEY_EIGHT)) {
+        spawnChaosWave();
+    }
+    if (IsKeyPressed(KEY_NINE)) {
+        triggerFreezeAll();
+    }
+}
+
+bool Level::checkModButtonClick(int mx, int my) {
+    // Top-right [MODS] toggle button
+    tool::IntRect btn{ 712, 8, 80, 28 };
+    if (btn.contains(mx, my)) {
+        mods::state().panelOpen = !mods::state().panelOpen;
+        return true;
+    }
+    if (!mods::state().panelOpen) return false;
+
+    tool::IntRect panel{ 535, 42, 257, 258 };
+    if (!panel.contains(mx, my)) return false;
+
+    int rowH = 24;
+    int startY = 66;
+    int idx = (my - startY) / rowH;
+    auto& ms = mods::state();
+    switch (idx) {
+        case 0: ms.fastSun = !ms.fastSun; ms.notify(std::string("Fast/Unlimited Sun: ") + (ms.fastSun ? "ON" : "OFF"), currentTime); break;
+        case 1: ms.noCooldown = !ms.noCooldown; ms.notify(std::string("No Cooldown: ") + (ms.noCooldown ? "ON" : "OFF"), currentTime); break;
+        case 2: ms.rapidFire = !ms.rapidFire; ms.notify(std::string("Rapid Fire 3x: ") + (ms.rapidFire ? "ON" : "OFF"), currentTime); break;
+        case 3: ms.turboSpeed = !ms.turboSpeed; ms.notify(std::string("Turbo Speed 2x: ") + (ms.turboSpeed ? "ON" : "OFF"), currentTime); break;
+        case 4: ms.superPeas = !ms.superPeas; ms.notify(std::string("Super Damage 5x: ") + (ms.superPeas ? "ON" : "OFF"), currentTime); break;
+        case 5: ms.autoCollectSun = !ms.autoCollectSun; ms.notify(std::string("Auto-Collect Sun: ") + (ms.autoCollectSun ? "ON" : "OFF"), currentTime); break;
+        case 6: triggerNuke(); break;
+        case 7: spawnChaosWave(); break;
+        case 8: triggerFreezeAll(); break;
+        default: break;
+    }
+    return true;
+}
+
+void Level::drawModUI() const {
+    const auto& ms = mods::state();
+
+    // Screen flashes
+    if (currentTime < ms.nukeFlashUntil) {
+        float t = static_cast<float>((ms.nukeFlashUntil - currentTime) / 450.0);
+        DrawRectangle(0, 0, c::SCREEN_WIDTH, c::SCREEN_HEIGHT, Color{ 255, 190, 90, static_cast<unsigned char>(160 * t) });
+    }
+    if (currentTime < ms.freezeFlashUntil) {
+        float t = static_cast<float>((ms.freezeFlashUntil - currentTime) / 350.0);
+        DrawRectangle(0, 0, c::SCREEN_WIDTH, c::SCREEN_HEIGHT, Color{ 120, 220, 255, static_cast<unsigned char>(130 * t) });
+    }
+
+    // [MODS] button in top-right corner
+    DrawRectangle(712, 8, 80, 28, Color{ 0, 210, 240, 220 });
+    DrawRectangle(714, 10, 76, 24, Color{ 24, 34, 52, 235 });
+    DrawText("MODS [M]", 720, 16, 12, Color{ 255, 255, 255, 255 });
+
+    // Status toast notification
+    if (currentTime < ms.statusUntil && !ms.statusMessage.empty()) {
+        int tw = MeasureText(ms.statusMessage.c_str(), 18);
+        int bx = (c::SCREEN_WIDTH - tw) / 2 - 14;
+        DrawRectangle(bx, 550, tw + 28, 30, Color{ 20, 26, 40, 215 });
+        DrawRectangle(bx, 550, tw + 28, 2, Color{ 0, 225, 255, 255 });
+        DrawText(ms.statusMessage.c_str(), bx + 14, 556, 18, Color{ 255, 255, 255, 255 });
+    }
+
+    if (!ms.panelOpen) return;
+
+    DrawRectangle(535, 42, 257, 258, Color{ 18, 24, 38, 230 });
+    DrawRectangle(535, 42, 257, 2, Color{ 0, 225, 255, 255 });
+    DrawText("FUN MODS (Right-click = Shovel)", 546, 48, 12, Color{ 0, 235, 255, 255 });
+
+    auto drawRow = [](int row, const char* label, bool active, bool action) {
+        int y = 66 + row * 24;
+        DrawRectangle(543, y, 241, 20, active ? Color{ 25, 95, 70, 220 } : Color{ 42, 52, 72, 200 });
+        DrawText(label, 550, y + 4, 12, Color{ 245, 245, 245, 255 });
+        const char* tag = action ? "RUN" : (active ? "ON" : "OFF");
+        Color tc = action ? Color{ 255, 210, 70, 255 } : (active ? Color{ 80, 255, 140, 255 } : Color{ 255, 110, 110, 255 });
+        DrawText(tag, 750, y + 4, 12, tc);
+    };
+
+    drawRow(0, "[1] Fast / 9999 Sun",    ms.fastSun,        false);
+    drawRow(1, "[2] No Card Cooldown",   ms.noCooldown,     false);
+    drawRow(2, "[3] Rapid Fire (3x)",    ms.rapidFire,      false);
+    drawRow(3, "[4] Turbo Speed (2x)",   ms.turboSpeed,     false);
+    drawRow(4, "[5] Super Damage (5x)",  ms.superPeas,      false);
+    drawRow(5, "[6] Auto-Collect Sun",   ms.autoCollectSun, false);
+    drawRow(6, "[7] Lawn Nuke",          false,             true);
+    drawRow(7, "[8] Spawn Chaos Wave",   false,             true);
+    drawRow(8, "[9] Freeze All Zombies", false,             true);
 }
 
 } // namespace states

@@ -431,4 +431,31 @@ private:
     int velX_ = 12;
 };
 
+class LaserMine : public Plant {
+public:
+    LaserMine(int x, int y, zombie_comp::Zombie::Group* laneZombies);
+    void update(const tool::GameInfo& gameInfo) override;
+    void draw() const override;
+    bool canAttack(const zombie_comp::Zombie& zombie) const override;
+    void setAttack() override;
+    void setIdle() override;
+
+    bool isExploding() const { return exploding_; }
+    static void drawPreview(int centerX, int centerY, unsigned char alpha);
+
+protected:
+    void loadImages(const std::string& name, double scale) override;
+    void animation() override {}
+
+private:
+    void fireLaser();
+
+    zombie_comp::Zombie::Group* laneZombies_ = nullptr;
+    double laserTimer_ = 0.0;
+    double beamVisibleUntil_ = 0.0;
+    bool exploding_ = false;
+    double explodeArmTimer_ = 0.0;
+    double pulsePhase_ = 0.0;
+};
+
 } // namespace plant_comp

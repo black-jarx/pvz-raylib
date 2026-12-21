@@ -200,6 +200,7 @@ private:
 
     bool done_ = false;
     double currentTime_ = 0.0;
+    double lastRealTime_ = 0.0;
     std::unordered_map<std::string, std::unique_ptr<State>> stateDict_;
     std::string stateName_;
     State* state_ = nullptr;

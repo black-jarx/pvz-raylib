@@ -10,6 +10,25 @@ A complete 1:1 C++17 rewrite of **PythonPlantsVsZombies** using **raylib 5.5**, 
 - **Lawn Mowers:** One `Car` per lane triggered on zombie contact.
 - **Zero extra dependencies:** Includes a minimal built-in JSON parser (`src/json_mini.hpp`). CMake automatically fetches `raylib 5.5`.
 
+
+## New Plant & Fun Mods
+### New Plant: LaserMine (`75` Sun)
+- Selectable right in the card chooser panel (procedural neon crystal turret card).
+- Fires a **piercing laser beam** down its lane every 1.4s (dealing 2 damage to every zombie ahead, or 10 damage with **Super Damage** mod).
+- **Proximity Explosion:** If a zombie gets very close (`<= 0.75` tile), it arms a brief warning flash and explodes in a 3×3 area (`explodeYRange = 1`, `explodeXRange = 1.5` tiles), wiping out nearby zombies.
+
+### In-Game Mod Panel (`M` or top-right `MODS [M]` button)
+- **`[1]` Fast / 9999 Sun** – Sets sun to 9999 and drops sky sun every 1.2s
+- **`[2]` No Card Cooldown** – Instant card recharge
+- **`[3]` Rapid Fire (3x)** – All shooters & `LaserMine` fire 3× faster
+- **`[4]` Turbo Speed (2x)** – Doubles game simulation speed
+- **`[5]` Super Damage (5x)** – 5× damage for all peas & laser beams
+- **`[6]` Auto-Collect Sun** – Automatically collects every falling/produced sun
+- **`[7]` Lawn Nuke** – Boom-kills all zombies currently on screen
+- **`[8]` Spawn Chaos Wave** – Spawns 5 random zombies across all 5 lanes
+- **`[9]` Freeze All Zombies** – Instantly freezes every zombie on screen
+- **Right-click Shovel** – Right-click any planted tile (when not dragging a card) to remove the plant
+
 ## Building Locally
 
 ### Prerequisites

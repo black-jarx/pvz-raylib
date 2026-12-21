@@ -113,6 +113,12 @@ private:
 
     void drawMouseShow() const;
     void drawZombieFreezeTrap(int lane) const;
+    void handleModHotkeys();
+    bool checkModButtonClick(int mx, int my);
+    void triggerNuke();
+    void triggerFreezeAll();
+    void spawnChaosWave();
+    void drawModUI() const;
     void draw() const;
 
     int mapYLen_ = c::GRID_Y_LEN;

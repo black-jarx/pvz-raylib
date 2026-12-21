@@ -1,5 +1,6 @@
 #include "tool.hpp"
 #include "json_mini.hpp"
+#include "mods.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -288,7 +289,8 @@ void Control::setupStates(std::unordered_map<std::string, std::unique_ptr<State>
     stateDict_ = std::move(stateDict);
     stateName_ = startState;
     state_ = stateDict_.at(stateName_).get();
-    currentTime_ = GetTime() * 1000.0;
+    lastRealTime_ = GetTime() * 1000.0;
+    currentTime_ = lastRealTime_;
     gameInfo_.currentTime = currentTime_;
     gameInfo_.levelNum = c::START_LEVEL_NUM;
     state_->startup(currentTime_, gameInfo_);
@@ -318,7 +320,8 @@ MouseInput Control::pollInput() {
 
 void Control::mainLoop() {
     while (!done_ && !WindowShouldClose()) {
-        currentTime_ = GetTime() * 1000.0;
+        lastRealTime_ = GetTime() * 1000.0;
+    currentTime_ = lastRealTime_;
         MouseInput mouse = pollInput();
 
         if (state_->done) {

@@ -1,9 +1,15 @@
 #include "plant.hpp"
+#include "mods.hpp"
 #include "states.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace plant_comp {
+
+static double shootIntervalMs(double baseMs) {
+    return mods::state().rapidFire ? (baseMs / 3.0) : baseMs;
+}
 
 // ==================== Car ====================
 Car::Car(int x, int y, int mapY_) : mapY(mapY_) {
@@ -36,7 +42,7 @@ void Car::draw() const {
 
 // ==================== Bullet ====================
 Bullet::Bullet(int x, int startY, int destY_, const std::string& name_, int damage_, bool ice_)
-    : name(name_), destY(destY_), damage(damage_), ice(ice_) {
+    : name(name_), destY(destY_), damage(mods::state().superPeas ? damage_ * 5 : damage_), ice(ice_) {
     yVel = (destY > startY) ? 4 : -4;
     std::string explodeName = (name == c::BULLET_MUSHROOM) ? "BulletMushRoomExplode" : "PeaNormalExplode";
     loadFrames(flyFrames_, name);
@@ -281,7 +287,7 @@ PeaShooter::PeaShooter(int x, int y, Bullet::Group* bulletGroup)
 }
 
 void PeaShooter::attacking() {
-    if ((currentTime_ - shootTimer_) > 2000.0) {
+    if ((currentTime_ - shootTimer_) > shootIntervalMs(2000.0)) {
         bulletGroup_->push_back(std::make_shared<Bullet>(rect.right(), rect.y, rect.y, c::BULLET_PEA, c::BULLET_DAMAGE_NORMAL, false));
         shootTimer_ = currentTime_;
     }
@@ -294,7 +300,7 @@ RepeaterPea::RepeaterPea(int x, int y, Bullet::Group* bulletGroup)
 }
 
 void RepeaterPea::attacking() {
-    if ((currentTime_ - shootTimer_) > 2000.0) {
+    if ((currentTime_ - shootTimer_) > shootIntervalMs(2000.0)) {
         bulletGroup_->push_back(std::make_shared<Bullet>(rect.right(), rect.y, rect.y, c::BULLET_PEA, c::BULLET_DAMAGE_NORMAL, false));
         bulletGroup_->push_back(std::make_shared<Bullet>(rect.right() + 40, rect.y, rect.y, c::BULLET_PEA, c::BULLET_DAMAGE_NORMAL, false));
         shootTimer_ = currentTime_;
@@ -308,7 +314,7 @@ ThreePeaShooter::ThreePeaShooter(int x, int y, std::vector<Bullet::Group>* bulle
 }
 
 void ThreePeaShooter::attacking() {
-    if ((currentTime_ - shootTimer_) > 2000.0) {
+    if ((currentTime_ - shootTimer_) > shootIntervalMs(2000.0)) {
         const int offsetY = 9;
         for (int i = 0; i < 3; ++i) {
             int tmpY = mapY_ + (i - 1);
@@ -328,7 +334,7 @@ SnowPeaShooter::SnowPeaShooter(int x, int y, Bullet::Group* bulletGroup)
 }
 
 void SnowPeaShooter::attacking() {
-    if ((currentTime_ - shootTimer_) > 2000.0) {
+    if ((currentTime_ - shootTimer_) > shootIntervalMs(2000.0)) {
         bulletGroup_->push_back(std::make_shared<Bullet>(rect.right(), rect.y, rect.y, c::BULLET_PEA_ICE, c::BULLET_DAMAGE_NORMAL, true));
         shootTimer_ = currentTime_;
     }
@@ -476,7 +482,7 @@ void PuffShroom::loadImages(const std::string& n, double scale) {
 }
 
 void PuffShroom::attacking() {
-    if ((currentTime_ - shootTimer_) > 3000.0) {
+    if ((currentTime_ - shootTimer_) > shootIntervalMs(3000.0)) {
         bulletGroup_->push_back(std::make_shared<Bullet>(rect.right(), rect.y + 10, rect.y + 10, c::BULLET_MUSHROOM, c::BULLET_DAMAGE_NORMAL, true));
         shootTimer_ = currentTime_;
     }
@@ -699,7 +705,7 @@ void ScaredyShroom::setIdle() {
 }
 
 void ScaredyShroom::attacking() {
-    if ((currentTime_ - shootTimer_) > 2000.0) {
+    if ((currentTime_ - shootTimer_) > shootIntervalMs(2000.0)) {
         bulletGroup_->push_back(std::make_shared<Bullet>(rect.right(), rect.y + 40, rect.y + 40, c::BULLET_MUSHROOM, c::BULLET_DAMAGE_NORMAL, true));
         shootTimer_ = currentTime_;
     }
@@ -953,6 +959,141 @@ void RedWallNutBowling::draw() const {
     } else {
         currentImage_.draw(rect.x, rect.y, 255);
     }
+}
+
+// ==================== LaserMine ====================
+LaserMine::LaserMine(int x, int y, zombie_comp::Zombie::Group* laneZombies)
+    : Plant(x, y, c::LASERMINE, c::PLANT_HEALTH, nullptr), laneZombies_(laneZombies) {
+    explodeYRange = 1;
+    explodeXRange = static_cast<int>(c::GRID_X_SIZE * 1.5);
+    rect.w = 60;
+    rect.h = 66;
+    rect.setCenterX(x);
+    rect.setBottom(y);
+}
+
+void LaserMine::loadImages(const std::string& n, double scale) {
+    (void)n;
+    (void)scale;
+}
+
+bool LaserMine::canAttack(const zombie_comp::Zombie& zombie) const {
+    return zombie.alive && zombie.state != c::EntityState::DIE && rect.x <= zombie.rect.right();
+}
+
+void LaserMine::setAttack() {
+    state = c::EntityState::ATTACK;
+}
+
+void LaserMine::setIdle() {
+    state = c::EntityState::IDLE;
+}
+
+void LaserMine::fireLaser() {
+    beamVisibleUntil_ = currentTime_ + 260.0;
+    if (!laneZombies_) return;
+    int dmg = mods::state().superPeas ? (c::LASER_DAMAGE * 5) : c::LASER_DAMAGE;
+    for (auto& z : *laneZombies_) {
+        if (z->alive && z->state != c::EntityState::DIE && rect.centerX() <= z->rect.right()) {
+            z->setDamage(dmg, false);
+        }
+    }
+}
+
+void LaserMine::update(const tool::GameInfo& gameInfo) {
+    currentTime_ = gameInfo.currentTime;
+    pulsePhase_ = currentTime_ * 0.008;
+
+    if (!exploding_ && laneZombies_) {
+        for (const auto& z : *laneZombies_) {
+            if (z->alive && z->state != c::EntityState::DIE) {
+                int dist = std::abs(z->rect.centerX() - rect.centerX());
+                if (dist <= static_cast<int>(c::GRID_X_SIZE * 0.75)) {
+                    exploding_ = true;
+                    explodeArmTimer_ = currentTime_;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (exploding_) {
+        if ((currentTime_ - explodeArmTimer_) > 220.0) {
+            health = 0;
+        }
+        return;
+    }
+
+    if (state == c::EntityState::ATTACK) {
+        if ((currentTime_ - laserTimer_) > shootIntervalMs(c::LASER_INTERVAL)) {
+            fireLaser();
+            laserTimer_ = currentTime_;
+        }
+    }
+}
+
+void LaserMine::drawPreview(int cx, int cy, unsigned char alpha) {
+    // Steel tripod base
+    DrawRectangle(cx - 22, cy + 16, 44, 14, Color{ 70, 82, 102, alpha });
+    DrawRectangle(cx - 18, cy + 10, 36, 8, Color{ 105, 120, 145, alpha });
+    // Glowing crystal turret
+    DrawRectangle(cx - 16, cy - 16, 32, 28, Color{ 0, 225, 215, alpha });
+    DrawRectangle(cx - 10, cy - 10, 20, 16, Color{ 255, 55, 85, alpha });
+    // Lens barrel
+    DrawRectangle(cx + 12, cy - 6, 16, 12, Color{ 50, 62, 82, alpha });
+    DrawRectangle(cx + 24, cy - 4, 5, 8, Color{ 255, 255, 255, alpha });
+}
+
+void LaserMine::draw() const {
+    if (!alive) return;
+    int cx = rect.centerX();
+    int cy = rect.centerY();
+
+    // Draw laser beam when recently fired
+    if (currentTime_ < beamVisibleUntil_ && !exploding_) {
+        float ratio = static_cast<float>((beamVisibleUntil_ - currentTime_) / 260.0);
+        if (ratio < 0.0f) ratio = 0.0f;
+        if (ratio > 1.0f) ratio = 1.0f;
+        int beamX = cx + 26;
+        int beamY = cy - 4;
+        int beamW = c::SCREEN_WIDTH - beamX;
+        unsigned char outerA = static_cast<unsigned char>(180.0f * ratio);
+        unsigned char midA = static_cast<unsigned char>(240.0f * ratio);
+        DrawRectangle(beamX, beamY - 6, beamW, 18, Color{ 255, 40, 80, outerA });
+        DrawRectangle(beamX, beamY - 2, beamW, 10, Color{ 255, 140, 200, midA });
+        DrawRectangle(beamX, beamY + 1, beamW, 4, Color{ 255, 255, 255, midA });
+    }
+
+    // Draw warning/explosion rings if zombie is very close
+    if (exploding_) {
+        float p = static_cast<float>((currentTime_ - explodeArmTimer_) / 220.0);
+        if (p < 0.0f) p = 0.0f;
+        if (p > 1.0f) p = 1.0f;
+        int rOuter = static_cast<int>(28 + p * 95);
+        int rInner = static_cast<int>(16 + p * 60);
+        DrawRectangle(cx - rOuter, cy - rOuter / 2, rOuter * 2, rOuter, Color{ 255, 90, 20, static_cast<unsigned char>(180 * (1.0f - p * 0.3f)) });
+        DrawRectangle(cx - rInner, cy - rInner / 2, rInner * 2, rInner, Color{ 255, 240, 120, static_cast<unsigned char>(230 * (1.0f - p * 0.4f)) });
+    }
+
+    // Steel base & glowing emitter body
+    unsigned char a = (currentTime_ - hitTimer_) >= 200.0 ? 255 : 192;
+    DrawRectangle(cx - 22, rect.bottom() - 14, 44, 14, Color{ 70, 82, 102, a });
+    DrawRectangle(cx - 18, rect.bottom() - 20, 36, 8, Color{ 105, 120, 145, a });
+
+    Color outerGlow = exploding_ ? Color{ 255, 45, 45, a } : Color{ 0, 225, 215, a };
+    DrawRectangle(cx - 16, cy - 16, 32, 28, outerGlow);
+
+    unsigned char pulse = static_cast<unsigned char>(160 + 90 * (0.5 + 0.5 * std::sin(pulsePhase_)));
+    Color coreCol = exploding_ ? Color{ 255, 255, 160, a } : Color{ 255, 55, 85, pulse };
+    DrawRectangle(cx - 10, cy - 10, 20, 16, coreCol);
+
+    // Barrel on right side
+    DrawRectangle(cx + 12, cy - 6, 16, 12, Color{ 50, 62, 82, a });
+    DrawRectangle(cx + 24, cy - 4, 5, 8, Color{ 255, 255, 255, a });
+
+    // Small proximity fuse light on top
+    Color fuse = exploding_ ? Color{ 255, 255, 0, a } : Color{ 255, 60, 60, pulse };
+    DrawRectangle(cx - 3, cy - 22, 6, 6, fuse);
 }
 
 } // namespace plant_comp

@@ -98,6 +98,7 @@ constexpr const char* ICESHROOM         = "IceShroom";
 constexpr const char* HYPNOSHROOM       = "HypnoShroom";
 constexpr const char* WALLNUTBOWLING    = "WallNutBowling";
 constexpr const char* REDWALLNUTBOWLING = "RedWallNutBowling";
+constexpr const char* LASERMINE         = "LaserMine";
 
 constexpr int PLANT_HEALTH           = 5;
 constexpr int WALLNUT_HEALTH         = 30;
@@ -133,12 +134,15 @@ constexpr const char* CARD_SUNSHROOM      = "card_sunshroom";
 constexpr const char* CARD_ICESHROOM      = "card_iceshroom";
 constexpr const char* CARD_HYPNOSHROOM    = "card_hypnoshroom";
 constexpr const char* CARD_REDWALLNUT     = "card_redwallnut";
+constexpr const char* CARD_LASERMINE      = "card_lasermine";
 
 // BULLET INFO
 constexpr const char* BULLET_PEA      = "PeaNormal";
 constexpr const char* BULLET_PEA_ICE  = "PeaIce";
 constexpr const char* BULLET_MUSHROOM = "BulletMushRoom";
 constexpr int BULLET_DAMAGE_NORMAL    = 1;
+constexpr int LASER_DAMAGE            = 2;
+constexpr double LASER_INTERVAL       = 1400.0;
 
 // ZOMBIE INFO
 constexpr const char* ZOMBIE_IMAGE_RECT = "zombie_image_rect";

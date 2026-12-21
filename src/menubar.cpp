@@ -1,4 +1,5 @@
 #include "menubar.hpp"
+#include "mods.hpp"
 
 #include <string>
 
@@ -9,7 +10,7 @@ const std::vector<std::string> cardNameList = {
     c::CARD_CHERRYBOMB, c::CARD_THREEPEASHOOTER, c::CARD_REPEATERPEA, c::CARD_CHOMPER,
     c::CARD_PUFFSHROOM, c::CARD_POTATOMINE, c::CARD_SQUASH, c::CARD_SPIKEWEED,
     c::CARD_JALAPENO, c::CARD_SCAREDYSHROOM, c::CARD_SUNSHROOM, c::CARD_ICESHROOM,
-    c::CARD_HYPNOSHROOM, c::CARD_WALLNUT, c::CARD_REDWALLNUT
+    c::CARD_HYPNOSHROOM, c::CARD_WALLNUT, c::CARD_REDWALLNUT, c::CARD_LASERMINE
 };
 
 const std::vector<std::string> plantNameList = {
@@ -17,20 +18,20 @@ const std::vector<std::string> plantNameList = {
     c::CHERRYBOMB, c::THREEPEASHOOTER, c::REPEATERPEA, c::CHOMPER,
     c::PUFFSHROOM, c::POTATOMINE, c::SQUASH, c::SPIKEWEED,
     c::JALAPENO, c::SCAREDYSHROOM, c::SUNSHROOM, c::ICESHROOM,
-    c::HYPNOSHROOM, c::WALLNUTBOWLING, c::REDWALLNUTBOWLING
+    c::HYPNOSHROOM, c::WALLNUTBOWLING, c::REDWALLNUTBOWLING, c::LASERMINE
 };
 
 const std::vector<int> plantSunList = {
-    50, 100, 175, 50, 150, 325, 200, 150, 0, 25, 50, 100, 125, 25, 25, 75, 75, 0, 0
+    50, 100, 175, 50, 150, 325, 200, 150, 0, 25, 50, 100, 125, 25, 25, 75, 75, 0, 0, 75
 };
 
 const std::vector<double> plantFrozenTimeList = {
     7500, 7500, 7500, 30000, 50000, 7500, 7500, 7500, 7500, 30000,
-    30000, 7500, 50000, 7500, 7500, 50000, 30000, 0, 0
+    30000, 7500, 50000, 7500, 7500, 50000, 30000, 0, 0, 10000
 };
 
 const std::vector<int> allCardList = {
-    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 19
 };
 
 void drawSunValue(int sunValue, int x, int y) {
@@ -67,12 +68,19 @@ Card::Card(int x, int y, int idx, double scale)
       frozenTimer(-frozenTime),
       cachedTimeSinceFrozen_(frozenTime),
       cachedSunValue_(9999) {
-    origImage_ = tool::ResourceManager::instance().getFullSingle(
-        cardNameList[static_cast<size_t>(idx)], c::BLACK_COL, scale);
-    rect.x = x;
-    rect.y = y;
-    rect.w = origImage_.w;
-    rect.h = origImage_.h;
+    if (plantNameList[static_cast<size_t>(idx)] == c::LASERMINE) {
+        rect.x = x;
+        rect.y = y;
+        rect.w = static_cast<int>(64 * scale);
+        rect.h = static_cast<int>(90 * scale);
+    } else {
+        origImage_ = tool::ResourceManager::instance().getFullSingle(
+            cardNameList[static_cast<size_t>(idx)], c::BLACK_COL, scale);
+        rect.x = x;
+        rect.y = y;
+        rect.w = origImage_.w;
+        rect.h = origImage_.h;
+    }
 }
 
 bool Card::checkMouseClick(int mx, int my) const {
@@ -80,6 +88,7 @@ bool Card::checkMouseClick(int mx, int my) const {
 }
 
 bool Card::canClick(int sunValue, double currentTime) const {
+    if (mods::state().noCooldown) return sunCost <= sunValue;
     return sunCost <= sunValue && (currentTime - frozenTimer) > frozenTime;
 }
 
@@ -100,9 +109,56 @@ void Card::update(int sunValue, double currentTime) {
     }
 }
 
+static void drawLaserMineCardArt(const tool::IntRect& r, unsigned char alpha) {
+    Color bg{ 24, 34, 52, alpha };
+    Color border{ 0, 220, 255, alpha };
+    Color inner{ 40, 56, 84, alpha };
+    Color crystal{ 0, 255, 230, alpha };
+    Color core{ 255, 65, 90, alpha };
+    Color footer{ 234, 233, 171, alpha };
+    Color textCol{ 20, 24, 40, alpha };
+
+    DrawRectangle(r.x, r.y, r.w, r.h, border);
+    DrawRectangle(r.x + 2, r.y + 2, r.w - 4, r.h - 4, bg);
+    DrawRectangle(r.x + 4, r.y + 4, r.w - 8, r.h - 22, inner);
+
+    int cx = r.x + r.w / 2;
+    int cy = r.y + (r.h - 20) / 2 + 2;
+    // Steel base
+    DrawRectangle(cx - 12, cy + 8, 24, 8, Color{ 95, 110, 130, alpha });
+    // Crystal emitter
+    DrawRectangle(cx - 9, cy - 8, 18, 16, crystal);
+    DrawRectangle(cx - 5, cy - 4, 10, 8, core);
+    // Laser ray icon
+    DrawRectangle(cx + 9, cy - 2, r.right() - (cx + 12), 4, core);
+    DrawRectangle(cx + 9, cy - 1, r.right() - (cx + 12), 2, Color{ 255, 255, 255, alpha });
+
+    // Cost footer
+    DrawRectangle(r.x + 4, r.bottom() - 18, r.w - 8, 14, footer);
+    DrawText("75", r.x + r.w / 2 - 8, r.bottom() - 16, 12, textCol);
+}
+
 void Card::draw() const {
+    bool isLaser = (nameIndex < static_cast<int>(plantNameList.size()) &&
+                    plantNameList[static_cast<size_t>(nameIndex)] == c::LASERMINE);
+    bool isCooling = (!mods::state().noCooldown && frozenTime > 0.0 && cachedTimeSinceFrozen_ < frozenTime);
+
+    if (isLaser) {
+        unsigned char a = baseAlpha_;
+        if (sunCost > cachedSunValue_) a = 192;
+        if (isCooling) a = 140;
+        drawLaserMineCardArt(rect, a);
+        if (isCooling) {
+            int frozenHeight = static_cast<int>(((frozenTime - cachedTimeSinceFrozen_) / frozenTime) * rect.h);
+            if (frozenHeight < 0) frozenHeight = 0;
+            if (frozenHeight > rect.h) frozenHeight = rect.h;
+            DrawRectangle(rect.x, rect.y, rect.w, frozenHeight, Color{ 0, 0, 0, 110 });
+        }
+        return;
+    }
+
     if (!origImage_.valid()) return;
-    if (frozenTime > 0.0 && cachedTimeSinceFrozen_ < frozenTime) {
+    if (isCooling) {
         int frozenHeight = static_cast<int>(((frozenTime - cachedTimeSinceFrozen_) / frozenTime) * rect.h);
         if (frozenHeight < 0) frozenHeight = 0;
         if (frozenHeight > rect.h) frozenHeight = rect.h;
@@ -331,8 +387,11 @@ void Panel::addCard(Card& card) {
 }
 
 void Panel::deleteCard(int index) {
-    if (index >= 0 && index < static_cast<int>(cardList_.size())) {
-        cardList_[static_cast<size_t>(index)].setSelect(true);
+    for (auto& card : cardList_) {
+        if (card.nameIndex == index) {
+            card.setSelect(true);
+            break;
+        }
     }
 }
 
