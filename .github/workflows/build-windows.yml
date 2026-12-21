@@ -1,0 +1,41 @@
+name: Build Windows 64-bit
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake (MSVC x64)
+        run: >
+          cmake -B build -G "Visual Studio 17 2022" -A x64
+          -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build Release (x64)
+        run: cmake --build build --config Release --parallel
+
+      - name: Package Windows x64 build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/PlantsVsZombies-win64 | Out-Null
+          Copy-Item -Path build/Release/PlantsVsZombies.exe -Destination dist/PlantsVsZombies-win64/
+          Copy-Item -Path resources -Destination dist/PlantsVsZombies-win64/resources -Recurse
+          New-Item -ItemType Directory -Force -Path dist/PlantsVsZombies-win64/source | Out-Null
+          Copy-Item -Path source/data -Destination dist/PlantsVsZombies-win64/source/data -Recurse
+          Compress-Archive -Path dist/PlantsVsZombies-win64/* -DestinationPath PlantsVsZombies-win64.zip -Force
+
+      - name: Upload Windows 64-bit artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PlantsVsZombies-win64
+          path: PlantsVsZombies-win64.zip
+          if-no-files-found: error
